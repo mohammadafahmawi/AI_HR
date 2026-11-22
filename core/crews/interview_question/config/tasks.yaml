@@ -1,0 +1,38 @@
+interview_question_task:
+  description: >
+    Inputs:
+    **candidate_resume:** {candidate_resume}
+    **job_title:** {job_title}
+    **job_description:** {job_description}
+    **screening_report:** {screening_report}
+
+    Task:
+    1. Analyze the candidate's resume, the job title and description,
+       and the screening report, including the strengths and the
+       missing skills it identified.
+
+    2. Technical questions (technical_questions): verify the candidate's
+       claimed skills and probe the missing or insufficiently
+       demonstrated skills from the screening report.
+
+    3. Behavioral questions (behavioral_questions): assess the
+       candidate's soft skills and fit for the role.
+
+    4. Follow-up questions (follow_up_questions): dig into specific
+       experiences, projects, or gaps found in the resume.
+
+    5. Make every question specific to this candidate and this role.
+       Do not write generic questions, and do not assume or invent
+       experience that is not in the resume.
+
+  expected_output: >
+    Return ONLY a JSON object (do NOT wrap it in json fences, start directly
+    with {) using this exact structure:
+
+    {
+      "technical_questions": ["question", "..."],
+      "behavioral_questions": ["question", "..."],
+      "follow_up_questions": ["question", "..."]
+    }
+
+  agent: interview_question_generator
