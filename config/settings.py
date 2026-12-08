@@ -26,8 +26,8 @@ DEBUG =config('DEBUG', default=False, cast=bool)
 # SECURITY WARNING: don't run with debug turned on in production!
 
 
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', cast=Csv())
-
+#ALLOWED_HOSTS = config('ALLOWED_HOSTS', cast=Csv())
+ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1", cast=Csv())
 
 # Application definition
 
@@ -139,3 +139,11 @@ MAILERS = {
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+OPENAI_APIKEY = config("OPENAI_APIKEY")
+OPENAI_MODEL = config("OPENAI_MODEL", default="gpt-4o-mini")
+OPENAI_DEFAULT_TEMPERATURE = config("OPENAI_DEFAULT_TEMPERATURE",  cast=float)
+
+TWILIO_ACCOUNT_SID=config("TWILIO_ACCOUNT_SID")
+TWILIO_AUTH_TOKEN=config("TWILIO_AUTH_TOKEN")
+TWILIO_WHATSAPP_FROM=config("TWILIO_WHATSAPP_FROM")

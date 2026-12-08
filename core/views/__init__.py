@@ -4,3 +4,4 @@ from .candidate import candidate_create
 from .resume import resume_upload
 from .screening_result import screening_result_detail
 from .interview_question import interview_question_detail
+from .whatsapp import TwilioWhatsAppWebhookView
