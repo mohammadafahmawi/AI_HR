@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Optional
 
 from django.conf import settings
 
+from core.services.interview_session_service import InterviewSessionService
 from core.services.pipeline_service import PipelineService, ResolutionError
 
 logger = logging.getLogger(__name__)
@@ -28,7 +30,8 @@ HELP_TEXT = (
     "AI-HRMS bot\n\n"
     "Send one of these:\n"
     "  run <candidate> ; <job>  -> screen + interview questions\n"
-    "  get <candidate> ; <job>  -> fetch the latest stored results\n\n"
+    "  get <candidate> ; <job>  -> fetch the latest stored results\n"
+    "  send <candidate> ; <job> -> send the interview to the candidate\n\n"
     "Candidate and job can be an id or a name.\n"
     "Examples:\n"
     "  run Jane Doe ; Backend Engineer\n"
@@ -38,7 +41,7 @@ HELP_TEXT = (
 
 @dataclass
 class ParsedCommand:
-    action: Optional[str] = None   # "run" | "get" | "help" | None (invalid)
+    action: Optional[str] = None   # "run" | "get" | "send" | "help" | None (invalid)
     candidate_ref: str = ""        # id or name of the candidate
     job_ref: str = ""              # id or name of the job
     error: str = ""                # a message to show if we couldn't understand
@@ -113,7 +116,7 @@ class WhatsAppService:
             return ParsedCommand(action="help")
 
         first_word, _, rest = text.partition(" ")
-        if first_word.lower() in ("run", "get"):
+        if first_word.lower() in ("run", "get", "send"):
             action = first_word.lower()
             text = rest.strip()
         else:
@@ -148,7 +151,7 @@ class WhatsAppService:
     # 2. HANDLE — do the work and return the reply text
     # ------------------------------------------------------------------
     @staticmethod
-    def handle(parsed: ParsedCommand) -> str:
+    def handle(parsed: ParsedCommand, from_number: str = "") -> str:
         """Run the parsed command and return a single string to send back."""
         if parsed.action == "help":
             return HELP_TEXT
@@ -160,6 +163,21 @@ class WhatsAppService:
             job = PipelineService.resolve_job(parsed.job_ref)
         except ResolutionError as exc:
             return "⚠️ " + str(exc)
+
+        if parsed.action == "send":
+            if not WhatsAppService.can_send():
+                return "Twilio is not configured, so I can't message the candidate."
+            try:
+                session, invite = InterviewSessionService.send_invite(
+                    candidate, job, hr_number=from_number
+                )
+            except ValueError as exc:
+                return "⚠️ " + str(exc)
+            WhatsAppService.send("whatsapp:" + session.candidate_number, invite)
+            return (
+                f"✅ Interview sent to {candidate.full_name} "
+                f"({session.total_questions} questions). I'll message you when it's scored."
+            )
 
         try:
             if parsed.action == "get":
@@ -195,6 +213,8 @@ class WhatsAppService:
         text = _format_screening(candidate, job, screening)
         if questions is not None:
             text += "\n\n" + _format_questions(candidate, job, questions)
+        else:
+            text += "\n\nNo interview questions: the candidate was rejected at screening."
         return text
 
     # ------------------------------------------------------------------
@@ -243,6 +263,8 @@ class WhatsAppService:
         result = SendResult(ok=True)
 
         for number, piece in enumerate(split_message(text), start=1):
+            if number > 1:
+                time.sleep(3)
             try:
                 message = client.messages.create(to=to_number, body=piece, **sender_kwargs)
                 result.sids.append(message.sid)

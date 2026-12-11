@@ -8,6 +8,8 @@ from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 
+from core.models import InterviewSession
+from core.services import InterviewSessionService
 from core.services.whatsapp import WhatsAppService, split_message
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,7 @@ def run_pipeline_in_background(user_number: str, parsed, bot_number: str = "") -
     close_old_connections()
     try:
         try:
-            reply_text = WhatsAppService.handle(parsed)  # runs the AI agents
+            reply_text = WhatsAppService.handle(parsed, user_number)  # runs the AI agents
         except Exception:  # noqa: BLE001
             logger.exception("Background WhatsApp job failed")
             reply_text = "⚠️ Sorry, the screening job failed. Please try again."
@@ -52,6 +54,26 @@ def run_pipeline_in_background(user_number: str, parsed, bot_number: str = "") -
             logger.error(
                 "Could not deliver screening result to %s (code=%s): %s",
                 user_number, result.error_code, result.error_msg,
+            )
+    finally:
+        close_old_connections()
+
+
+def run_evaluation_in_background(session_id: int) -> None:
+    close_old_connections()
+    try:
+        session = InterviewSession.objects.select_related("candidate").get(pk=session_id)
+        try:
+            evaluation = InterviewSessionService.evaluate(session)
+            WhatsAppService.send(
+                session.hr_number,
+                InterviewSessionService.format_evaluation_for_hr(evaluation),
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("Background interview evaluation failed")
+            WhatsAppService.send(
+                session.hr_number,
+                f"⚠️ Evaluation failed for {session.candidate.full_name}.",
             )
     finally:
         close_old_connections()
@@ -73,6 +95,17 @@ class TwilioWhatsAppWebhookView(View):
         bot_number = request.POST.get("To", "")     # the number the user messaged
         logger.info("WhatsApp in | from=%s to=%s | %r", user_number, bot_number, message_text[:80])
 
+        session = InterviewSessionService.find_active_session(user_number)
+        if session is not None:
+            result = InterviewSessionService.record_reply(session, message_text)
+            if result["finished"] and WhatsAppService.can_send():
+                threading.Thread(
+                    target=run_evaluation_in_background,
+                    args=(session.id,),
+                    daemon=True,
+                ).start()
+            return build_twiml_reply(result["reply"])
+
         parsed = WhatsAppService.parse(message_text)
         can_reply_later = WhatsAppService.can_send() and bool(user_number)
 
@@ -88,7 +121,7 @@ class TwilioWhatsAppWebhookView(View):
             )
 
         try:
-            reply_text = WhatsAppService.handle(parsed)
+            reply_text = WhatsAppService.handle(parsed, user_number)
         except Exception:  # noqa: BLE001
             logger.exception("WhatsApp handler failed")
             reply_text = "⚠️ Sorry, something went wrong. Please try again."
