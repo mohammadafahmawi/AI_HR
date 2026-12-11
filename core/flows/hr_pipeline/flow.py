@@ -1,6 +1,6 @@
 import json
 
-from crewai.flow import Flow, start, listen
+from crewai.flow import Flow, listen, or_, router, start
 from core.crews import ResumeScreeningCrew, InterviewQuestionCrew
 from core.models import Candidate, JobPosition, Resume, ScreeningResult, InterviewQuestionSet
 from core.utils import parse_json_output
@@ -30,7 +30,13 @@ class HRPipelineFlow(Flow[HRPipelineState]):
             self.state.screening_output = {"error": "Invalid JSON returned by screen resume agent"}
         return self.state.screening_output
 
-    @listen(screen_resume)
+    @router(screen_resume)
+    def route_by_recommendation(self):
+        """Send the flow down one branch based on the screening recommendation."""
+        rec = self.state.screening_output.get("recommendation")
+        return rec  # "proceed" | "hold" | "reject"
+
+    @listen(or_("proceed", "hold"))
     async def generate_questions(self):
         result = await (
             InterviewQuestionCrew().crew().kickoff_async(
@@ -54,6 +60,12 @@ class HRPipelineFlow(Flow[HRPipelineState]):
             "screening_report": self.state.screening_output,
             "interview_questions": self.state.interview_output,
         }
+        return self.state.final_output
+
+    @listen("reject")
+    def handle_reject(self):
+        """Rejected: no interview questions are generated."""
+        self.state.final_output = {"interview_questions": None}
         return self.state.final_output
 
     @staticmethod
@@ -96,7 +108,10 @@ class HRPipelineFlow(Flow[HRPipelineState]):
             raw_report=report,
         )
 
-        questions = self.state.interview_output or {}
+        questions = self.state.interview_output
+        if not questions:
+            return screening, None
+
         question_set = InterviewQuestionSet.objects.create(
             candidate=candidate,
             job_position=job_position,
