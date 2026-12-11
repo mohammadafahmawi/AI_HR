@@ -4,3 +4,6 @@ from .candidate import Candidate
 from .resume import Resume
 from .screening_result import ScreeningResult
 from .interview_question import InterviewQuestionSet
+from .interview_session import InterviewSession
+from .interview_answer import InterviewAnswer
+from .answer_evaluation import AnswerEvaluation
